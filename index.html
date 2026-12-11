@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Vision Assistant</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <style>
+    :root {
+      --bg-color: #0b0f19;
+      --surface-color: #161e31;
+      --primary-color: #3b82f6;
+      --primary-hover: #2563eb;
+      --danger-color: #ef4444;
+      --text-main: #ffffff;
+      --text-muted: #cbd5e1;
+      --border-color: #334155;
+      --focus-ring: #facc15;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    *:focus-visible {
+      outline: 4px solid var(--focus-ring);
+      outline-offset: 2px;
+    }
+
+    header {
+      background-color: var(--surface-color);
+      padding: 16px;
+      text-align: center;
+      border-bottom: 2px solid var(--border-color);
+    }
+
+    header h1 {
+      font-size: 1.4rem;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+    }
+
+    main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .tab-panel {
+      display: none;
+      flex-direction: column;
+      height: 100%;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .tab-panel.active {
+      display: flex;
+    }
+
+    .action-area {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      flex: 1;
+      gap: 16px;
+    }
+
+    .primary-btn {
+      width: 100%;
+      max-width: 420px;
+      min-height: 110px;
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: #ffffff;
+      background-color: var(--primary-color);
+      border: 3px solid #93c5fd;
+      border-radius: 18px;
+      cursor: pointer;
+      padding: 20px;
+      text-align: center;
+      box-shadow: 0 6px 20px rgba(37, 99, 235, 0.35);
+      transition: background-color 0.2s ease, transform 0.1s ease;
+    }
+
+    .primary-btn:active {
+      transform: scale(0.98);
+    }
+
+    .primary-btn.running {
+      background-color: var(--danger-color);
+      border-color: #fca5a5;
+      box-shadow: 0 6px 20px rgba(239, 68, 68, 0.35);
+    }
+
+    .camera-wrapper {
+      width: 100%;
+      max-width: 420px;
+      aspect-ratio: 4 / 3;
+      background-color: #000000;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 2px solid var(--border-color);
+      display: none;
+      position: relative;
+    }
+
+    .camera-wrapper.visible {
+      display: block;
+    }
+
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .live-output {
+      width: 100%;
+      max-width: 420px;
+      min-height: 64px;
+      background-color: var(--surface-color);
+      border: 2px solid var(--border-color);
+      border-radius: 12px;
+      padding: 14px;
+      font-size: 1.15rem;
+      font-weight: 600;
+      text-align: center;
+      color: var(--focus-ring);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .upcoming-banner {
+      background-color: var(--surface-color);
+      border: 2px dashed #60a5fa;
+      border-radius: 14px;
+      padding: 18px;
+      text-align: center;
+      width: 100%;
+      max-width: 420px;
+      margin: 0 auto;
+    }
+
+    .upcoming-banner h2 {
+      font-size: 1.15rem;
+      color: #93c5fd;
+      margin-bottom: 6px;
+    }
+
+    .upcoming-banner p {
+      font-size: 1rem;
+      color: var(--text-muted);
+    }
+
+    .settings-card {
+      background-color: var(--surface-color);
+      border: 2px solid var(--border-color);
+      border-radius: 16px;
+      padding: 28px 20px;
+      text-align: center;
+      width: 100%;
+      max-width: 420px;
+      margin: auto;
+    }
+
+    .settings-card p {
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    nav.bottom-nav {
+      display: flex;
+      background-color: var(--surface-color);
+      border-top: 2px solid var(--border-color);
+      height: 76px;
+    }
+
+    .nav-tab {
+      flex: 1;
+      background: transparent;
+      border: none;
+      border-right: 1px solid var(--border-color);
+      color: var(--text-muted);
+      font-size: 1.15rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px;
+    }
+
+    .nav-tab:last-child {
+      border-right: none;
+    }
+
+    .nav-tab[aria-selected="true"] {
+      background-color: var(--primary-color);
+      color: #ffffff;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1 id="page-title">Home</h1>
+  </header>
+
+  <main>
+    <div id="live-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+    <!-- HOME TAB PANEL -->
+    <section id="panel-home" class="tab-panel active" role="tabpanel" aria-labelledby="tab-home">
+      <div class="action-area">
+        <button
+          id="btn-explorer"
+          class="primary-btn"
+          type="button"
+          aria-pressed="false"
+          aria-label="Start Explorer. Opens camera and continuously speaks objects in front of you in English at normal speed."
+        >
+          Start Explorer
+        </button>
+
+        <div id="explorer-cam-box" class="camera-wrapper" aria-hidden="true">
+          <video id="explorer-video" autoplay playsinline muted></video>
+        </div>
+
+        <div id="explorer-status" class="live-output" role="status" aria-live="off">
+          Ready to explore
+        </div>
+      </div>
+
+      <aside class="upcoming-banner" role="region" aria-label="Upcoming Features Notification">
+        <h2>Upcoming Soon</h2>
+        <p>More accessibility features are coming soon.</p>
+      </aside>
+    </section>
+
+    <!-- GENERAL TAB PANEL -->
+    <section id="panel-general" class="tab-panel" role="tabpanel" aria-labelledby="tab-general" hidden>
+      <div class="action-area">
+        <button
+          id="btn-read-text"
+          class="primary-btn"
+          type="button"
+          aria-pressed="false"
+          aria-label="Instant Read Text. Opens camera and continuously reads English text aloud."
+        >
+          Instant Read Text
+        </button>
+
+        <div id="ocr-cam-box" class="camera-wrapper" aria-hidden="true">
+          <video id="ocr-video" autoplay playsinline muted></video>
+        </div>
+
+        <div id="ocr-status" class="live-output" role="status" aria-live="off">
+          Ready to read text
+        </div>
+      </div>
+    </section>
+
+    <!-- SETTINGS TAB PANEL -->
+    <section id="panel-settings" class="tab-panel" role="tabpanel" aria-labelledby="tab-settings" hidden>
+      <div class="settings-card" tabindex="0">
+        <p>Developer Name: Shivam Gupta</p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav" role="tablist" aria-label="Main Navigation Tabs">
+    <button
+      id="tab-home"
+      class="nav-tab"
+      role="tab"
+      type="button"
+      aria-selected="true"
+      aria-controls="panel-home"
+      tabindex="0"
+    >
+      Home
+    </button>
+    <button
+      id="tab-general"
+      class="nav-tab"
+      role="tab"
+      type="button"
+      aria-selected="false"
+      aria-controls="panel-general"
+      tabindex="-1"
+    >
+      General
+    </button>
+    <button
+      id="tab-settings"
+      class="nav-tab"
+      role="tab"
+      type="button"
+      aria-selected="false"
+      aria-controls="panel-settings"
+      tabindex="-1"
+    >
+      Settings
+    </button>
+  </nav>
+
+  <canvas id="capture-canvas" class="sr-only"></canvas>
+  <canvas id="fast-scan-canvas" class="sr-only"></canvas>
+
+  <script>
+    const tabs = document.querySelectorAll('.nav-tab');
+    const panels = document.querySelectorAll('.tab-panel');
+    const pageTitle = document.getElementById('page-title');
+    const liveAnnouncer = document.getElementById('live-announcer');
+
+    const btnExplorer = document.getElementById('btn-explorer');
+    const explorerCamBox = document.getElementById('explorer-cam-box');
+    const explorerVideo = document.getElementById('explorer-video');
+    const explorerStatus = document.getElementById('explorer-status');
+
+    const btnReadText = document.getElementById('btn-read-text');
+    const ocrCamBox = document.getElementById('ocr-cam-box');
+    const ocrVideo = document.getElementById('ocr-video');
+    const ocrStatus = document.getElementById('ocr-status');
+
+    const canvas = document.getElementById('capture-canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+    const fastCanvas = document.getElementById('fast-scan-canvas');
+    const fastCtx = fastCanvas.getContext('2d', { willReadFrequently: true });
+    fastCanvas.width = 256;
+    fastCanvas.height = 192;
+
+    let activeStream = null;
+    let isExploring = false;
+    let isReadingText = false;
+    let cocoModel = null;
+    let ocrWorker = null;
+    let isDetectingFrame = false;
+    let explorerTimerId = null;
+    let ocrLoopActive = false;
+
+    let currentDetectedLabel = "";
+    let isSpeakingObject = false;
+    let lastSpokenText = "";
+
+    function announceForTalkBack(message) {
+      liveAnnouncer.textContent = "";
+      setTimeout(() => {
+        liveAnnouncer.textContent = message;
+      }, 50);
+    }
+
+    function speakNormal(text, onDone) {
+      if (!('speechSynthesis' in window)) {
+        if (onDone) onDone();
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'en-US';
+      utterance.rate = 1.0;
+      utterance.onend = () => {
+        if (onDone) onDone();
+      };
+      utterance.onerror = () => {
+        if (onDone) onDone();
+      };
+      window.speechSynthesis.speak(utterance);
+    }
+
+    async function startCamera(videoElement) {
+      stopCamera();
+      const constraints = {
+        audio: false,
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 640 },
+          height: { ideal: 480 }
+        }
+      };
+      activeStream = await navigator.mediaDevices.getUserMedia(constraints);
+      videoElement.srcObject = activeStream;
+      await videoElement.play();
+    }
+
+    function stopCamera() {
+      if (activeStream) {
+        activeStream.getTracks().forEach(track => track.stop());
+        activeStream = null;
+      }
+      explorerVideo.srcObject = null;
+      ocrVideo.srcObject = null;
+    }
+
+    function stopAllFeatures() {
+      if (isExploring) {
+        isExploring = false;
+        isDetectingFrame = false;
+        isSpeakingObject = false;
+        currentDetectedLabel = "";
+        if (explorerTimerId) clearTimeout(explorerTimerId);
+        btnExplorer.textContent = "Start Explorer";
+        btnExplorer.setAttribute("aria-pressed", "false");
+        btnExplorer.setAttribute("aria-label", "Start Explorer. Opens camera and continuously speaks objects in front of you in English at normal speed.");
+        btnExplorer.classList.remove("running");
+        explorerCamBox.classList.remove("visible");
+        explorerStatus.textContent = "Ready to explore";
+      }
+
+      if (isReadingText) {
+        isReadingText = false;
+        ocrLoopActive = false;
+        btnReadText.textContent = "Instant Read Text";
+        btnReadText.setAttribute("aria-pressed", "false");
+        btnReadText.setAttribute("aria-label", "Instant Read Text. Opens camera and continuously reads English text aloud.");
+        btnReadText.classList.remove("running");
+        ocrCamBox.classList.remove("visible");
+        ocrStatus.textContent = "Ready to read text";
+      }
+
+      stopCamera();
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    }
+
+    function switchTab(selectedTab) {
+      stopAllFeatures();
+
+      tabs.forEach(tab => {
+        const isSelected = tab === selectedTab;
+        tab.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+        tab.setAttribute('tabindex', isSelected ? '0' : '-1');
+      });
+
+      panels.forEach(panel => {
+        const isTarget = panel.id === selectedTab.getAttribute('aria-controls');
+        panel.classList.toggle('active', isTarget);
+        panel.hidden = !isTarget;
+      });
+
+      const tabName = selectedTab.textContent.trim();
+      pageTitle.textContent = tabName;
+      announceForTalkBack(tabName + " tab selected");
+    }
+
+    tabs.forEach((tab, index) => {
+      tab.addEventListener('click', () => switchTab(tab));
+
+      tab.addEventListener('keydown', (e) => {
+        let newIndex = null;
+        if (e.key === 'ArrowRight') newIndex = (index + 1) % tabs.length;
+        if (e.key === 'ArrowLeft') newIndex = (index - 1 + tabs.length) % tabs.length;
+        if (newIndex !== null) {
+          e.preventDefault();
+          tabs[newIndex].focus();
+          switchTab(tabs[newIndex]);
+        }
+      });
+    });
+
+    function mapObjectLabel(rawClass) {
+      const customNames = {
+        "tv": "Television",
+        "cell phone": "Phone",
+        "dining table": "Table",
+        "potted plant": "Plant",
+        "remote": "Remote control",
+        "couch": "Sofa",
+        "handbag": "Handbag",
+        "backpack": "Laptop bag",
+        "refrigerator": "Fridge",
+        "wine glass": "Glass",
+        "cup": "Glass or Cup",
+        "bowl": "Bowl",
+        "spoon": "Spoon",
+        "bottle": "Bottle",
+        "book": "Book",
+        "laptop": "Laptop",
+        "mouse": "Mouse",
+        "keyboard": "Keyboard",
+        "chair": "Chair",
+        "bed": "Bed"
+      };
+      return customNames[rawClass] || (rawClass.charAt(0).toUpperCase() + rawClass.slice(1));
+    }
+
+    function triggerContinuousObjectSpeech() {
+      if (!isExploring || isSpeakingObject || !currentDetectedLabel) return;
+      isSpeakingObject = true;
+      const wordToSpeak = currentDetectedLabel;
+
+      speakNormal(wordToSpeak, () => {
+        isSpeakingObject = false;
+        if (isExploring && currentDetectedLabel) {
+          explorerTimerId = setTimeout(triggerContinuousObjectSpeech, 120);
+        }
+      });
+    }
+
+    async function detectObjectsLoop() {
+      if (!isExploring || !cocoModel) return;
+
+      if (!isDetectingFrame && explorerVideo.readyState >= 2) {
+        isDetectingFrame = true;
+        try {
+          fastCtx.drawImage(explorerVideo, 0, 0, fastCanvas.width, fastCanvas.height);
+          const predictions = await cocoModel.detect(fastCanvas, 2, 0.4);
+          const validObjects = predictions
+            .filter(p => p.score >= 0.4)
+            .sort((a, b) => b.score - a.score);
+
+          if (validObjects.length > 0 && isExploring) {
+            const topLabel = mapObjectLabel(validObjects[0].class);
+            const changed = topLabel !== currentDetectedLabel;
+            currentDetectedLabel = topLabel;
+            explorerStatus.textContent = topLabel;
+
+            if (changed && isSpeakingObject && 'speechSynthesis' in window) {
+              window.speechSynthesis.cancel();
+              isSpeakingObject = false;
+            }
+
+            if (!isSpeakingObject) {
+              triggerContinuousObjectSpeech();
+            }
+          } else {
+            currentDetectedLabel = "";
+            explorerStatus.textContent = "Scanning...";
+          }
+        } catch (e) {}
+        isDetectingFrame = false;
+      }
+
+      if (isExploring) {
+        explorerTimerId = setTimeout(detectObjectsLoop, 80);
+      }
+    }
+
+    btnExplorer.addEventListener('click', async () => {
+      if (isExploring) {
+        stopAllFeatures();
+        announceForTalkBack("Explorer stopped");
+        return;
+      }
+
+      stopAllFeatures();
+      isExploring = true;
+      btnExplorer.textContent = "Stop Explorer";
+      btnExplorer.setAttribute("aria-pressed", "true");
+      btnExplorer.setAttribute("aria-label", "Stop Explorer.");
+      btnExplorer.classList.add("running");
+      explorerCamBox.classList.add("visible");
+      explorerStatus.textContent = "Loading camera and model...";
+      speakNormal("Starting explorer, please wait");
+
+      try {
+        await startCamera(explorerVideo);
+        if (!cocoModel) {
+          cocoModel = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+        }
+        if (!isExploring) return;
+        explorerStatus.textContent = "Scanning objects...";
+        currentDetectedLabel = "";
+        isSpeakingObject = false;
+        speakNormal("Explorer ready", () => {
+          if (isExploring) detectObjectsLoop();
+        });
+      } catch (err) {
+        stopAllFeatures();
+        explorerStatus.textContent = "Camera access denied or unavailable";
+        speakNormal("Unable to open camera");
+      }
+    });
+
+    function extractEnglishOnly(rawText) {
+      return rawText
+        .replace(/[^\x00-\x7F]/g, ' ')
+        .replace(/[^A-Za-z0-9.,!?'"():;\/\-+\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    async function runOcrLoop() {
+      while (ocrLoopActive && isReadingText) {
+        if (ocrVideo.readyState === 4 && ocrWorker) {
+          canvas.width = ocrVideo.videoWidth;
+          canvas.height = ocrVideo.videoHeight;
+          ctx.drawImage(ocrVideo, 0, 0, canvas.width, canvas.height);
+
+          try {
+            const { data } = await ocrWorker.recognize(canvas);
+            const englishText = extractEnglishOnly(data.text);
+
+            if (englishText.length > 1 && englishText !== lastSpokenText) {
+              lastSpokenText = englishText;
+              ocrStatus.textContent = englishText;
+              speakNormal(englishText);
+            }
+          } catch (e) {}
+        }
+        await new Promise(resolve => setTimeout(resolve, 600));
+      }
+    }
+
+    btnReadText.addEventListener('click', async () => {
+      if (isReadingText) {
+        stopAllFeatures();
+        announceForTalkBack("Text reader stopped");
+        return;
+      }
+
+      stopAllFeatures();
+      isReadingText = true;
+      ocrLoopActive = true;
+      btnReadText.textContent = "Stop Reading Text";
+      btnReadText.setAttribute("aria-pressed", "true");
+      btnReadText.setAttribute("aria-label", "Stop Reading Text.");
+      btnReadText.classList.add("running");
+      ocrCamBox.classList.add("visible");
+      ocrStatus.textContent = "Loading English reader...";
+      speakNormal("Starting instant text reader, please wait");
+
+      try {
+        await startCamera(ocrVideo);
+        if (!ocrWorker) {
+          ocrWorker = await Tesseract.createWorker('eng');
+        }
+        if (!isReadingText) return;
+        ocrStatus.textContent = "Scanning English text...";
+        lastSpokenText = "";
+        speakNormal("Text reader ready", () => {
+          if (isReadingText) runOcrLoop();
+        });
+      } catch (err) {
+        stopAllFeatures();
+        ocrStatus.textContent = "Camera access denied or unavailable";
+        speakNormal("Unable to open camera");
+      }
+    });
+  </script>
+</body>
+</html>
